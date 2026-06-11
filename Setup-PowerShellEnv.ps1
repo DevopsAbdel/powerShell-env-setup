@@ -46,7 +46,7 @@ $configPath = Join-Path $scriptDir 'config.toml'
 if (-not (Test-Path $configPath)) { throw "config.toml not found at $configPath" }
 $cfg = ConvertFrom-Toml $configPath
 
-$HOME = $env:USERPROFILE
+# $HOME is already $env:USERPROFILE in PowerShell 7 (read-only)
 $params = @{
     LocalModulesPath  = "$HOME\$($cfg.'paths.localModulesDir')"
     LocalScriptsPath  = "$HOME\$($cfg.'paths.localScriptsDir')"
@@ -133,7 +133,17 @@ foreach ($mod in $modules) {
 }
 Write-OK
 
-# ── 7b. Custom format file (folder items count, file sizes in KB/MB/GB) ──
+# ── 7b. Copy fzf/zoxide to Scripts dir (ensure they are in PATH) ─────────
+
+Write-Step "Copy fzf/zoxide to Scripts directory"
+$wingetSrc = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages"
+$fzfDirs = @(Get-ChildItem "$wingetSrc\junegunn.fzf*" -Directory -ErrorAction SilentlyContinue)
+$zoxDirs = @(Get-ChildItem "$wingetSrc\ajeetdsouza.zoxide*" -Directory -ErrorAction SilentlyContinue)
+if ($fzfDirs.Count -gt 0) { Copy-Item "$($fzfDirs[0].FullName)\fzf.exe" $params.LocalScriptsPath -Force -ErrorAction SilentlyContinue }
+if ($zoxDirs.Count -gt 0) { Copy-Item "$($zoxDirs[0].FullName)\zoxide.exe" $params.LocalScriptsPath -Force -ErrorAction SilentlyContinue }
+Write-OK
+
+# ── 7c. Custom format file (folder items count, file sizes in KB/MB/GB) ──
 
 Write-Step "Custom format file for Terminal-Icons"
 $customFormat = @'
@@ -241,40 +251,22 @@ Set-PSReadLineKeyHandler -Key "Ctrl+Spacebar" -Function __KEY_CTRL_SPACE__
 Set-PSReadLineKeyHandler -Key "Ctrl+RightArrow" -Function __KEY_CTRL_RIGHT__
 Set-PSReadLineKeyHandler -Key Tab -Function __KEY_TAB__
 
-$global:__FirstPrompt = $true
-$script:OmpConfig = "$env:USERPROFILE\__THEME_DIR__\__THEME_NAME__.omp.json"
+$OmpConfig = "$env:USERPROFILE\__THEME_DIR__\__THEME_NAME__.omp.json"
 
-function prompt {
-    if ($global:__FirstPrompt) {
-        Write-Host "Initialisation..." -NoNewline
-        $ok = $true
-        try {
-            Import-Module Terminal-Icons -ErrorAction SilentlyContinue
-            Import-Module PSFzf -ErrorAction SilentlyContinue
-            Set-PsFzfOption -PSReadlineKeyHandler Ctrl+t -EnableFd -ErrorAction SilentlyContinue
-            Import-Module Microsoft.WinGet.CommandNotFound -ErrorAction SilentlyContinue
-            Import-Module DockerCompletion -ErrorAction SilentlyContinue
-            if (Get-Command zoxide -ErrorAction SilentlyContinue) {
-                Invoke-Expression ((zoxide init powershell) -join "`n")
-            }
-            Invoke-Expression ((oh-my-posh init pwsh --config $script:OmpConfig) -join "`n")
-        } catch {
-            Write-Host "`nERREUR: $_" -ForegroundColor Red
-            $ok = $false
-        }
-        if ($ok) {
-            $global:__FirstPrompt = $false
-            Write-Host " OK" -ForegroundColor Green
-        } else {
-            Write-Host " ERREUR" -ForegroundColor Red
-        }
-    }
-    if (-not $global:__FirstPrompt) {
-        try {
-            return & (Get-Module oh-my-posh-core) { prompt }
-        } catch {}
-    }
-    return "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) "
+try { Import-Module PSFzf -ErrorAction Stop; Set-PsFzfOption -PSReadlineKeyHandler Ctrl+t -EnableFd -ErrorAction SilentlyContinue } catch {}
+Import-Module Terminal-Icons -ErrorAction SilentlyContinue
+Import-Module Microsoft.WinGet.CommandNotFound -ErrorAction SilentlyContinue
+Import-Module DockerCompletion -ErrorAction SilentlyContinue
+
+if (Get-Command zoxide -ErrorAction SilentlyContinue) {
+    Invoke-Expression ((zoxide init powershell) -join "`n")
+}
+
+if (Get-Command oh-my-posh -ErrorAction SilentlyContinue) {
+    try {
+        $ompInit = oh-my-posh init pwsh --config $OmpConfig
+        if ($ompInit) { Invoke-Expression ($ompInit -join "`n") }
+    } catch { Write-Host "oh-my-posh init: $_" -ForegroundColor Red }
 }
 '@
                      $profileContent = $profileContent `
@@ -294,22 +286,6 @@ function prompt {
 Set-Content -Path $params.ProfilePath -Value $profileContent -Encoding UTF8
 Write-OK
 
-# ── 10. Register profile in the correct $PROFILE path ─────────────────────────
-
-Write-Step "Profile registration (stub in Documents folder)"
-$docPath = [Environment]::GetFolderPath('MyDocuments')
-$stubDir = Join-Path $docPath 'PowerShell'
-New-Item -ItemType Directory -Path $stubDir -Force | Out-Null
-$stubPath = Join-Path $stubDir 'Microsoft.PowerShell_profile.ps1'
-$profileDirForStub = $cfg.'paths.profileDir'.Replace('/','\')
-if (-not (Select-String -Path $stubPath -Pattern [regex]::Escape($profileDirForStub) -Quiet -ErrorAction SilentlyContinue)) {
-    Set-Content -Path $stubPath -Value @"
-# Stub: redirige vers le profil local (hors OneDrive)
-. "$HOME\$profileDirForStub\Microsoft.PowerShell_profile.ps1"
-"@ -Encoding UTF8
-}
-Write-OK
-
 # ── 11. Registry: fix User Shell Folders (OneDrive redirection) ──────────────
 
 Write-Step "Registry: Documents folder path"
@@ -325,6 +301,20 @@ if ($cfg.'onedrive.fixRegistry') {
         Write-Skip
     }
 } else { Write-Host "   SKIP (disabled in config)" -ForegroundColor Yellow }
+
+# ── 11b. Register profile stub (after registry fix, at the correct path) ────
+
+Write-Step "Profile stub in Documents folder"
+$docPath = [Environment]::GetFolderPath('MyDocuments')
+$stubDir = Join-Path $docPath 'PowerShell'
+New-Item -ItemType Directory -Path $stubDir -Force | Out-Null
+$stubPath = Join-Path $stubDir 'Microsoft.PowerShell_profile.ps1'
+$profileDirForStub = $cfg.'paths.profileDir'.Replace('/','\')
+Set-Content -Path $stubPath -Value @"
+# Stub: redirige vers le profil local (hors OneDrive)
+. "$HOME\$profileDirForStub\Microsoft.PowerShell_profile.ps1"
+"@ -Encoding UTF8
+Write-OK
 
 # ── 12. VS Code settings ─────────────────────────────────────────────────────
 
@@ -369,5 +359,4 @@ Write-OK
 
 Write-Host "`n=== Setup complete ===" -ForegroundColor Green
 Write-Host "1. Close and reopen VS Code (or reload window)" -ForegroundColor Yellow
-Write-Host "2. Open a new terminal — wait for 'Initialisation... OK' (first prompt may take 30-60s)" -ForegroundColor Yellow
-Write-Host "3. Enjoy your configured PowerShell environment!" -ForegroundColor Yellow
+Write-Host "2. Open a new terminal — enjoy!" -ForegroundColor Yellow

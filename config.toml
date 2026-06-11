@@ -15,7 +15,7 @@ installFzf            = true
 installZoxide         = true
 
 [modules]
-names = ["Terminal-Icons", "DockerCompletion"]
+names = ["Terminal-Icons", "PSFzf", "DockerCompletion"]
 
 [theme]
 name     = "catppuccin_mocha"
