@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+venv*/
+*.egg-info/
+
+# Archives
+*.zip
+*.tar.gz
+*.rar
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Documents
+*.docx
+*.txt

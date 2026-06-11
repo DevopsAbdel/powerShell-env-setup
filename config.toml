@@ -1,0 +1,42 @@
+# Configuration for Setup-PowerShellEnv.ps1
+# Change values here instead of editing the script.
+
+[paths]
+localModulesDir  = "PowerShell/Modules"
+localScriptsDir  = "PowerShell/Scripts"
+profileDir       = ".config/powershell"
+themeDir         = ".poshthemes"
+
+[tools]
+installPowerShell7    = true
+installOhMyPosh       = true
+installNerdFont       = true
+installFzf            = true
+installZoxide         = true
+
+[modules]
+names = ["Terminal-Icons", "DockerCompletion"]
+
+[theme]
+name     = "catppuccin_mocha"
+url      = "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/catppuccin_mocha.omp.json"
+
+[psreadline]
+predictionSource     = "History"
+predictionViewStyle  = "InlineView"
+showToolTips         = true
+
+[keys]
+upArrow              = "HistorySearchBackward"
+downArrow            = "HistorySearchForward"
+ctrlSpacebar         = "AcceptSuggestion"
+ctrlRightArrow       = "AcceptNextSuggestionWord"
+tab                  = "MenuComplete"
+
+[vscode]
+fontFamily           = "'JetBrainsMono NF'"
+defaultProfile       = "PowerShell"
+pwshPath             = "pwsh.exe"
+
+[onedrive]
+fixRegistry          = true
